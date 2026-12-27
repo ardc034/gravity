@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport", content="width=device-width, initial-scale=1">
+        <title>circles go brrrrr</title>
+        <style>
+            body { margin: 0; background: #0a0a0c; }
+            canvas {display: block; width: 100%; max-width: 1000px; height: auto; }
+        </style>
+    </head>
+
+    <body>
+        <canvas id="space" width="1000" height="800"></canvas>
+        <script>
+            const canvas = document.querySelector("#space");
+            const ctx = canvas.getContext("2d");
+
+            const wsProtocol = location.protocol === "https:" ? "wss:" : "ws:";
+            const socket = new WebSocket(`${wsProtocol}//${location.host}/ws`);
+
+            socket.addEventListener("message", (event) => {
+                const { bodies } = JSON.parse(event.data);
+
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                for (const body of bodies) {
+                    ctx.beginPath();
+                    ctx.arc(body.x, body.y, body.radius, 0, Math.PI *2);
+                    ctx.fillStyle = `rgb(${body.color.join(",")})`;
+                    ctx.fill();
+                }
+            });
+
+        </script>
+    </body>
+</html>

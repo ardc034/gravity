@@ -1,0 +1,19 @@
+[project]
+name = "gravity-local"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Arjun", email = "ardc034@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi[standard]>=0.169.0",
+]
+
+[project.scripts]
+gravity-local = "gravity_local:main"
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14.0"]
+build-backend = "uv_build"
