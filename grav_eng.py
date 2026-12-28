@@ -2,7 +2,7 @@ import numpy as np
 from typing import List
 
 G = 1.0
-DT = 0.1
+DT = 1.0 / 60
 
 class Body:
     '''Celestial object '''

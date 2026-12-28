@@ -43,6 +43,6 @@ async def simulation_socket(websocket: WebSocket):
                     for body in system.bodies
                 ]
             })
-            await asyncio.sleep(DT)
+            await asyncio.sleep(1 / 60)
     except WebSocketDisconnect:
         pass
