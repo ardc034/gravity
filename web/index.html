@@ -132,6 +132,69 @@
       width: min(320px, 100%);
     }
 
+    .view-controls,
+    .view-buttons,
+    .zoom-controls,
+    .vector-legend,
+    .vector-legend span {
+      display: flex;
+      align-items: center;
+    }
+
+    .view-controls {
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px 16px;
+      padding-top: 12px;
+    }
+
+    .view-buttons,
+    .zoom-controls,
+    .vector-legend {
+      gap: 8px;
+    }
+
+    .zoom-label,
+    .vector-legend {
+      color: #aaa;
+      font-size: 12px;
+    }
+
+    .zoom-button {
+      width: 34px;
+      padding: 0;
+      font-size: 18px;
+      line-height: 1;
+    }
+
+    #zoom-level {
+      min-width: 44px;
+      color: #ddd;
+      font-size: 12px;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+
+    #show-vectors[aria-pressed="true"] {
+      border-color: #888;
+      background: #454545;
+    }
+
+    .vector-legend span {
+      gap: 5px;
+      white-space: nowrap;
+    }
+
+    .vector-swatch {
+      width: 15px;
+      height: 0;
+      border-top: 2px solid;
+    }
+
+    .velocity-swatch { border-color: #54c7e8; }
+    .acceleration-swatch { border-color: #ff9478; }
+    .vector-legend[hidden] { display: none; }
+
     .mass-heading {
       justify-content: space-between;
       gap: 12px;
@@ -239,6 +302,22 @@
       </label>
     </section>
 
+    <div class="view-controls" aria-label="Canvas display controls">
+      <div class="view-buttons">
+        <button id="show-vectors" type="button" aria-pressed="false">Show vectors</button>
+        <div id="vector-legend" class="vector-legend" hidden>
+          <span><i class="vector-swatch velocity-swatch"></i>Velocity</span>
+          <span><i class="vector-swatch acceleration-swatch"></i>Acceleration</span>
+        </div>
+      </div>
+      <div class="zoom-controls" aria-label="Canvas zoom">
+        <span class="zoom-label">Zoom</span>
+        <button id="zoom-out" class="zoom-button" type="button" aria-label="Zoom out">−</button>
+        <output id="zoom-level">100%</output>
+        <button id="zoom-in" class="zoom-button" type="button" aria-label="Zoom in">+</button>
+      </div>
+    </div>
+
     <div class="canvas-window">
       <canvas id="space" width="1000" height="800" aria-label="Gravity simulation canvas"></canvas>
     </div>
@@ -252,6 +331,11 @@
     const pauseLabel = document.querySelector("#pause-label");
     const resetButton = document.querySelector("#reset");
     const presetSelect = document.querySelector("#preset");
+    const vectorButton = document.querySelector("#show-vectors");
+    const vectorLegend = document.querySelector("#vector-legend");
+    const zoomOutButton = document.querySelector("#zoom-out");
+    const zoomInButton = document.querySelector("#zoom-in");
+    const zoomLevel = document.querySelector("#zoom-level");
     const massInput = document.querySelector("#mass");
     const massValue = document.querySelector("#mass-value");
     const connectionStatus = document.querySelector("#connection-label");
@@ -260,8 +344,12 @@
 
     const wsProtocol = location.protocol === "https:" ? "wss:" : "ws:";
     const socket = new WebSocket(`${wsProtocol}//${location.host}/ws`);
+    const minZoom = 0.5;
+    const maxZoom = 4;
     let bodies = [];
     let paused = false;
+    let vectorsVisible = false;
+    let zoom = 1;
     let dragStart = null;
     let dragCurrent = null;
     let noticeTimer;
@@ -282,20 +370,67 @@
 
     function canvasPoint(event) {
       const rect = canvas.getBoundingClientRect();
+      const worldX = canvas.width / 2
+        + ((event.clientX - rect.left) * canvas.width / rect.width - canvas.width / 2) / zoom;
+      const worldY = canvas.height / 2
+        + ((event.clientY - rect.top) * canvas.height / rect.height - canvas.height / 2) / zoom;
       return {
-        x: (event.clientX - rect.left) * canvas.width / rect.width,
-        y: (event.clientY - rect.top) * canvas.height / rect.height,
+        x: Math.max(-canvas.width / 2, Math.min(canvas.width * 1.5, worldX)),
+        y: Math.max(-canvas.height / 2, Math.min(canvas.height * 1.5, worldY)),
       };
+    }
+
+    function screenPosition(body) {
+      return {
+        x: canvas.width / 2 + (body.x - canvas.width / 2) * zoom,
+        y: canvas.height / 2 + (body.y - canvas.height / 2) * zoom,
+      };
+    }
+
+    function drawVector(origin, vector, color, scale) {
+      const magnitude = Math.hypot(vector[0], vector[1]);
+      if (magnitude === 0) return;
+
+      const length = Math.min(magnitude * scale * zoom, 140);
+      const endX = origin.x + vector[0] / magnitude * length;
+      const endY = origin.y + vector[1] / magnitude * length;
+      const angle = Math.atan2(endY - origin.y, endX - origin.x);
+      const headLength = 7;
+
+      ctx.beginPath();
+      ctx.moveTo(origin.x, origin.y);
+      ctx.lineTo(endX, endY);
+      ctx.lineTo(
+        endX - headLength * Math.cos(angle - Math.PI / 6),
+        endY - headLength * Math.sin(angle - Math.PI / 6),
+      );
+      ctx.moveTo(endX, endY);
+      ctx.lineTo(
+        endX - headLength * Math.cos(angle + Math.PI / 6),
+        endY - headLength * Math.sin(angle + Math.PI / 6),
+      );
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.stroke();
     }
 
     function draw() {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
       for (const body of bodies) {
+        const position = screenPosition(body);
         ctx.beginPath();
-        ctx.arc(body.x, body.y, body.radius, 0, Math.PI * 2);
+        ctx.arc(position.x, position.y, body.radius * zoom, 0, Math.PI * 2);
         ctx.fillStyle = `rgb(${body.color.join(",")})`;
         ctx.fill();
+      }
+
+      if (vectorsVisible) {
+        for (const body of bodies) {
+          const position = screenPosition(body);
+          drawVector(position, body.velocity, "#54c7e8", 3);
+          drawVector(position, body.acceleration, "#ff9478", 10);
+        }
       }
 
       if (dragStart && dragCurrent) {
@@ -356,6 +491,26 @@
     presetSelect.addEventListener("change", () => {
       sendCommand({ type: "preset", name: presetSelect.value });
     });
+
+    vectorButton.addEventListener("click", () => {
+      vectorsVisible = !vectorsVisible;
+      vectorButton.textContent = vectorsVisible ? "Hide vectors" : "Show vectors";
+      vectorButton.setAttribute("aria-pressed", String(vectorsVisible));
+      vectorLegend.hidden = !vectorsVisible;
+      draw();
+    });
+
+    function setZoom(value) {
+      zoom = Math.max(minZoom, Math.min(maxZoom, value));
+      zoomLevel.value = `${Math.round(zoom * 100)}%`;
+      zoomOutButton.disabled = zoom <= minZoom;
+      zoomInButton.disabled = zoom >= maxZoom;
+      draw();
+    }
+
+    zoomOutButton.addEventListener("click", () => setZoom(zoom / 1.25));
+    zoomInButton.addEventListener("click", () => setZoom(zoom * 1.25));
+    setZoom(zoom);
 
     massInput.addEventListener("input", () => {
       massValue.value = massInput.value;

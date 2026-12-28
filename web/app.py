@@ -7,7 +7,7 @@ from pathlib import Path
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 
-from grav_eng import Body, G, System, DT
+from grav_eng import Body, G, System, DT, calculate_accelerations
 
 app = FastAPI()
 
@@ -156,8 +156,12 @@ async def simulation_socket(websocket: WebSocket):
                     if len(system.bodies) >= MAX_BODIES:
                         error_message = f"Cannot exceed {MAX_BODIES} bodies."
                     else:
-                        x = bounded_number(command.get("x"), 0, WORLD_WIDTH)
-                        y = bounded_number(command.get("y"), 0, WORLD_HEIGHT)
+                        x = bounded_number(
+                            command.get("x"), -WORLD_WIDTH / 2, WORLD_WIDTH * 1.5
+                        )
+                        y = bounded_number(
+                            command.get("y"), -WORLD_HEIGHT / 2, WORLD_HEIGHT * 1.5
+                        )
                         vx = bounded_number(command.get("vx"), -200, 200)
                         vy = bounded_number(command.get("vy"), -200, 200)
                         mass = bounded_number(command.get("mass"), 1, 100000)
@@ -179,6 +183,7 @@ async def simulation_socket(websocket: WebSocket):
             if not paused:
                 system.step()
 
+            accelerations = calculate_accelerations(system.bodies)
             await websocket.send_json({
                 "type": "state",
                 "paused": paused,
@@ -189,8 +194,12 @@ async def simulation_socket(websocket: WebSocket):
                         "y": float(body.pos[1]),
                         "radius": body.radius,
                         "color": list(body.color),
+                        "velocity": [float(component) for component in body.vel],
+                        "acceleration": [
+                            float(component) for component in acceleration
+                        ],
                     }
-                    for body in system.bodies
+                    for body, acceleration in zip(system.bodies, accelerations)
                 ]
             })
             await asyncio.sleep(DT)

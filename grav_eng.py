@@ -22,7 +22,7 @@ class Body:
         self.radius: int = radius
         self.color: tuple = color
 
-def _accelerations(bodies: List[Body]) -> List[np.ndarray]:
+def calculate_accelerations(bodies: List[Body]) -> List[np.ndarray]:
     forces = [np.zeros(2) for _ in bodies]
     n = len(bodies)
 
@@ -50,13 +50,13 @@ def update(bodies: List[Body]):
     '''Finds the net force vector on each body'''
     half_dt = DT / 2
 
-    accs = _accelerations(bodies)
+    accs = calculate_accelerations(bodies)
     for body, a in zip(bodies, accs):
         body.vel += a * half_dt
         body.pos += body.vel * DT
 
 
-    accs = _accelerations(bodies)
+    accs = calculate_accelerations(bodies)
     for body, a in zip(bodies, accs):
         body.vel += a * half_dt
 
