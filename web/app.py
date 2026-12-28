@@ -7,41 +7,86 @@ from pathlib import Path
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 
-from grav_eng import Body, System, DT
+from grav_eng import Body, G, System, DT
 
 app = FastAPI()
 
 WORLD_WIDTH = 1000
 WORLD_HEIGHT = 800
 MAX_BODIES = 100
+PRESETS = {
+    "triangle": "Three-body triangle",
+    "binary": "Binary stars",
+    "planet": "Star and planet",
+}
 
 
-def create_system() -> System:
-    mass = 300000
-    radius = 250
-    omega = 0.12
+def create_system(preset: str = "triangle") -> System:
+    if preset == "triangle":
+        mass = 300000
+        radius = 250
+        omega = 0.12
+        return System([
+            Body(500 + radius, 500, 0, omega * radius, mass, 22, (253, 184, 19)),
+            Body(
+                500 - radius / 2,
+                500 + radius * 0.866,
+                -omega * radius * 0.866,
+                -omega * radius / 2,
+                mass,
+                22,
+                (67, 144, 198),
+            ),
+            Body(
+                500 - radius / 2,
+                500 - radius * 0.866,
+                omega * radius * 0.866,
+                -omega * radius / 2,
+                mass,
+                22,
+                (220, 76, 70),
+            ),
+        ])
 
-    return System([
-        Body(500 + radius, 500, 0, omega * radius, mass, 22, (253, 184, 19)),
-        Body(
-            500 - radius / 2,
-            500 + radius * 0.866,
-            -omega * radius * 0.866,
-            -omega * radius / 2,
-            mass,
-            22,
-            (67, 144, 198),
-        ),
-        Body(
-            500 - radius / 2,
-            500 - radius * 0.866,
-            omega * radius * 0.866,
-            -omega * radius / 2,
-            mass,
-            22,
-            (220, 76, 70),
-        ),
-    ])
+    if preset == "binary":
+        mass = 100000
+        orbit_radius = 120
+        speed = math.sqrt(G * mass / (4 * orbit_radius**3)) * orbit_radius
+        return System([
+            Body(500 - orbit_radius, 400, 0, -speed, mass, 20, (253, 184, 19)),
+            Body(500 + orbit_radius, 400, 0, speed, mass, 20, (67, 144, 198)),
+        ])
+
+    if preset == "planet":
+        star_mass = 100000
+        planet_mass = 25
+        separation = 220
+        total_mass = star_mass + planet_mass
+        relative_speed = math.sqrt(G * total_mass / separation)
+        star_offset = separation * planet_mass / total_mass
+        planet_offset = separation * star_mass / total_mass
+        return System([
+            Body(
+                500 - star_offset,
+                400,
+                0,
+                -relative_speed * planet_mass / total_mass,
+                star_mass,
+                22,
+                (253, 184, 19),
+            ),
+            Body(
+                500 + planet_offset,
+                400,
+                0,
+                relative_speed * star_mass / total_mass,
+                planet_mass,
+                8,
+                (67, 144, 198),
+            ),
+        ])
+
+    raise ValueError(f"Unknown preset: {preset}")
 
 
 def bounded_number(value: object, minimum: float, maximum: float) -> float | None:
@@ -68,7 +113,8 @@ async def index():
 async def simulation_socket(websocket: WebSocket):
     await websocket.accept()
 
-    system = create_system()
+    preset = "triangle"
+    system = create_system(preset)
     paused = False
     commands: Queue[str] = Queue(maxsize=32)
     command_task = asyncio.create_task(receive_commands(websocket, commands))
@@ -96,8 +142,16 @@ async def simulation_socket(websocket: WebSocket):
                     else:
                         paused = value
                 elif command.get("type") == "reset":
-                    system = create_system()
+                    system = create_system(preset)
                     paused = False
+                elif command.get("type") == "preset":
+                    selected_preset = command.get("name")
+                    if isinstance(selected_preset, str) and selected_preset in PRESETS:
+                        preset = selected_preset
+                        system = create_system(preset)
+                        paused = False
+                    else:
+                        error_message = "Unknown simulation preset."
                 elif command.get("type") == "spawn":
                     if len(system.bodies) >= MAX_BODIES:
                         error_message = f"Cannot exceed {MAX_BODIES} bodies."
@@ -128,6 +182,7 @@ async def simulation_socket(websocket: WebSocket):
             await websocket.send_json({
                 "type": "state",
                 "paused": paused,
+                "preset": preset,
                 "bodies": [
                     {
                         "x": float(body.pos[0]),

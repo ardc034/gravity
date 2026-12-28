@@ -3,71 +3,259 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Gravity simulator</title>
+  <title>Gravity Simulator</title>
   <style>
+    * {
+      box-sizing: border-box;
+    }
+
     body {
       margin: 0;
-      padding: 16px;
-      background: #0a0a0c;
-      color: #f0f0f0;
-      font: 16px system-ui, sans-serif;
+      padding: 24px;
+      background: #111;
+      color: #eee;
+      font: 15px system-ui, sans-serif;
     }
 
-    .controls {
+    .sim-window {
+      width: min(1050px, 100%);
+      margin: 0 auto;
+      padding: 20px;
+      border: 1px solid #444;
+      border-radius: 8px;
+      background: #1b1b1b;
+    }
+
+    .window-header,
+    .toolbar,
+    .toolbar-buttons,
+    .mass-heading,
+    .window-status {
       display: flex;
       align-items: center;
-      flex-wrap: wrap;
-      gap: 12px;
-      max-width: 1000px;
-      margin-bottom: 12px;
     }
 
-    button, input {
-      font: inherit;
+    .window-header,
+    .toolbar {
+      justify-content: space-between;
+      gap: 20px;
+    }
+
+    .window-header {
+      padding-bottom: 16px;
+      border-bottom: 1px solid #383838;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 600;
+    }
+
+    .instructions {
+      margin: 5px 0 0;
+      color: #aaa;
+      font-size: 13px;
+    }
+
+    .window-status {
+      gap: 14px;
+      color: #aaa;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    #body-count {
+      color: #fff;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .toolbar {
+      flex-wrap: wrap;
+      padding: 14px 0;
+      border-bottom: 1px solid #383838;
+    }
+
+    .toolbar-buttons {
+      gap: 8px;
+      flex-wrap: wrap;
     }
 
     button {
-      padding: 6px 12px;
+      min-height: 34px;
+      padding: 0 12px;
+      border: 1px solid #555;
+      border-radius: 5px;
+      background: #303030;
+      color: #eee;
+      font: inherit;
+      cursor: pointer;
     }
 
-    #notice {
-      color: #ffb84d;
+    button:hover:not(:disabled) {
+      background: #3b3b3b;
+    }
+
+    button:disabled,
+    input:disabled,
+    select:disabled {
+      cursor: not-allowed;
+      opacity: 0.5;
+    }
+
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible {
+      outline: 2px solid #aaa;
+      outline-offset: 2px;
+    }
+
+    .preset-control {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: #ccc;
+      font-size: 12px;
+    }
+
+    select {
+      min-height: 34px;
+      padding: 0 28px 0 9px;
+      border: 1px solid #555;
+      border-radius: 5px;
+      background: #303030;
+      color: #eee;
+      font: inherit;
+    }
+
+    .mass-control {
+      width: min(320px, 100%);
+    }
+
+    .mass-heading {
+      justify-content: space-between;
+      gap: 12px;
+      color: #ccc;
+      font-size: 12px;
+    }
+
+    #mass-value {
+      color: #fff;
+      font-variant-numeric: tabular-nums;
+    }
+
+    #mass {
+      display: block;
+      width: 100%;
+      margin: 8px 0 0;
+      accent-color: #ccc;
+    }
+
+    .canvas-window {
+      margin-top: 16px;
+      overflow: hidden;
+      border: 1px solid #444;
+      border-radius: 5px;
+      background: #080808;
     }
 
     #space {
       display: block;
       width: 100%;
-      max-width: 1000px;
       height: auto;
       touch-action: none;
       cursor: crosshair;
-      background: #101014;
+    }
+
+    #notice {
+      margin: 10px 0 0;
+      color: #ffc574;
+      font-size: 12px;
+    }
+
+    #notice:empty {
+      display: none;
+    }
+
+    @media (max-width: 620px) {
+      body {
+        padding: 10px;
+      }
+
+      .sim-window {
+        padding: 14px;
+      }
+
+      .window-header {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      .toolbar {
+        align-items: stretch;
+        flex-direction: column;
+      }
+
+      .mass-control {
+        width: 100%;
+      }
     }
   </style>
 </head>
 <body>
-  <div class="controls">
-    <button id="pause" type="button" disabled>Pause</button>
-    <button id="reset" type="button" disabled>Reset</button>
-    <label>
-      Launch mass:
-      <input id="mass" type="range" min="1" max="100000" step="1" value="10000" disabled>
-      <output id="mass-value">10000</output>
-    </label>
-    <span id="connection">Connecting...</span>
-    <span id="notice" role="status" aria-live="polite"></span>
-  </div>
-  <p>Drag on the canvas to choose a starting point and launch direction.</p>
-  <canvas id="space" width="1000" height="800"></canvas>
+  <main class="sim-window">
+    <header class="window-header">
+      <div>
+        <h1>Gravity Simulator</h1>
+        <p class="instructions">Drag in the canvas to add and launch a body.</p>
+      </div>
+      <div class="window-status">
+        <span><strong id="body-count">0</strong> bodies</span>
+        <span id="connection-label" aria-live="polite">Connecting...</span>
+      </div>
+    </header>
+
+    <section class="toolbar" aria-label="Simulation controls">
+      <div class="toolbar-buttons">
+        <button id="pause" type="button" disabled>
+          <span id="pause-label">Pause</span>
+        </button>
+        <button id="reset" type="button" disabled>Reset</button>
+        <label class="preset-control" for="preset">
+          Preset
+          <select id="preset" disabled>
+            <option value="triangle">Three-body triangle</option>
+            <option value="binary">Binary stars</option>
+            <option value="planet">Star and planet</option>
+          </select>
+        </label>
+      </div>
+      <label class="mass-control" for="mass">
+        <span class="mass-heading">
+          <span>Launch mass</span>
+          <output id="mass-value" for="mass">10000</output>
+        </span>
+        <input id="mass" type="range" min="1" max="100000" step="1" value="10000" disabled>
+      </label>
+    </section>
+
+    <div class="canvas-window">
+      <canvas id="space" width="1000" height="800" aria-label="Gravity simulation canvas"></canvas>
+    </div>
+    <p id="notice" role="status" aria-live="polite"></p>
+  </main>
 
   <script>
     const canvas = document.querySelector("#space");
     const ctx = canvas.getContext("2d");
     const pauseButton = document.querySelector("#pause");
+    const pauseLabel = document.querySelector("#pause-label");
     const resetButton = document.querySelector("#reset");
+    const presetSelect = document.querySelector("#preset");
     const massInput = document.querySelector("#mass");
     const massValue = document.querySelector("#mass-value");
-    const connectionStatus = document.querySelector("#connection");
+    const connectionStatus = document.querySelector("#connection-label");
+    const bodyCount = document.querySelector("#body-count");
     const notice = document.querySelector("#notice");
 
     const wsProtocol = location.protocol === "https:" ? "wss:" : "ws:";
@@ -114,7 +302,7 @@
         ctx.beginPath();
         ctx.moveTo(dragStart.x, dragStart.y);
         ctx.lineTo(dragCurrent.x, dragCurrent.y);
-        ctx.strokeStyle = "#ffffff";
+        ctx.strokeStyle = "#fff";
         ctx.lineWidth = 2;
         ctx.stroke();
       }
@@ -124,6 +312,7 @@
       connectionStatus.textContent = "Connected";
       pauseButton.disabled = false;
       resetButton.disabled = false;
+      presetSelect.disabled = false;
       massInput.disabled = false;
     });
 
@@ -131,10 +320,12 @@
       connectionStatus.textContent = "Disconnected";
       pauseButton.disabled = true;
       resetButton.disabled = true;
+      presetSelect.disabled = true;
       massInput.disabled = true;
     });
 
     socket.addEventListener("error", () => {
+      connectionStatus.textContent = "Connection error";
       showNotice("WebSocket connection error.");
     });
 
@@ -147,7 +338,9 @@
 
       bodies = message.bodies;
       paused = message.paused;
-      pauseButton.textContent = paused ? "Resume" : "Pause";
+      bodyCount.textContent = bodies.length;
+      presetSelect.value = message.preset;
+      pauseLabel.textContent = paused ? "Resume" : "Pause";
       connectionStatus.textContent = paused ? "Paused" : "Running";
       draw();
     });
@@ -158,6 +351,10 @@
 
     resetButton.addEventListener("click", () => {
       sendCommand({ type: "reset" });
+    });
+
+    presetSelect.addEventListener("change", () => {
+      sendCommand({ type: "preset", name: presetSelect.value });
     });
 
     massInput.addEventListener("input", () => {
