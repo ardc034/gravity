@@ -1,0 +1,1 @@
+# ensures web/ is treated as a Python package
