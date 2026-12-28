@@ -7,7 +7,18 @@ from pathlib import Path
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 
-from grav_eng import Body, G, System, DT, calculate_accelerations
+from grav_eng import (
+    AU,
+    EARTH_MASS,
+    G,
+    METERS_PER_PIXEL,
+    SOLAR_MASS,
+    STEPS_PER_SECOND,
+    TIME_SCALE,
+    Body,
+    System,
+    calculate_accelerations,
+)
 
 app = FastAPI()
 
@@ -16,6 +27,12 @@ WORLD_MAX_X = 4000
 WORLD_MIN_Y = -3000
 WORLD_MAX_Y = 4000
 MAX_BODIES = 100
+MIN_SPAWN_MASS = 1e24  # kg
+MAX_SPAWN_MASS = 2e30  # kg
+
+# The browser works in pixels and real seconds; the engine works in SI units.
+VELOCITY_SCALE = METERS_PER_PIXEL / TIME_SCALE  # m/s per pixel/s
+ACCELERATION_SCALE = VELOCITY_SCALE / TIME_SCALE  # m/s^2 per pixel/s^2
 PRESETS = {
     "triangle": "Three-body triangle",
     "binary": "Binary stars",
@@ -23,27 +40,49 @@ PRESETS = {
 }
 
 
+def body_at(
+    x: float,
+    y: float,
+    vx: float,
+    vy: float,
+    mass: float,
+    radius: float,
+    color: tuple,
+) -> Body:
+    """Create a body from a pixel position and radius, m/s velocity, and kg mass."""
+    return Body(
+        x * METERS_PER_PIXEL,
+        y * METERS_PER_PIXEL,
+        vx,
+        vy,
+        mass,
+        radius * METERS_PER_PIXEL,
+        color,
+    )
+
+
 def create_system(preset: str = "triangle") -> System:
     if preset == "triangle":
-        mass = 300000
+        mass = 3 * SOLAR_MASS
         radius = 250
-        omega = 0.12
+        # 0.12 radians per real second, converted to m/s at this radius
+        speed = 0.12 / TIME_SCALE * radius * METERS_PER_PIXEL
         return System([
-            Body(500 + radius, 500, 0, omega * radius, mass, 22, (253, 184, 19)),
-            Body(
+            body_at(500 + radius, 500, 0, speed, mass, 22, (253, 184, 19)),
+            body_at(
                 500 - radius / 2,
                 500 + radius * 0.866,
-                -omega * radius * 0.866,
-                -omega * radius / 2,
+                -speed * 0.866,
+                -speed / 2,
                 mass,
                 22,
                 (67, 144, 198),
             ),
-            Body(
+            body_at(
                 500 - radius / 2,
                 500 - radius * 0.866,
-                omega * radius * 0.866,
-                -omega * radius / 2,
+                speed * 0.866,
+                -speed / 2,
                 mass,
                 22,
                 (220, 76, 70),
@@ -51,24 +90,25 @@ def create_system(preset: str = "triangle") -> System:
         ])
 
     if preset == "binary":
-        mass = 100000
+        mass = SOLAR_MASS
         orbit_radius = 120
-        speed = math.sqrt(G * mass / (4 * orbit_radius**3)) * orbit_radius
+        speed = math.sqrt(G * mass / (4 * orbit_radius * METERS_PER_PIXEL))
         return System([
-            Body(500 - orbit_radius, 400, 0, -speed, mass, 20, (253, 184, 19)),
-            Body(500 + orbit_radius, 400, 0, speed, mass, 20, (67, 144, 198)),
+            body_at(500 - orbit_radius, 400, 0, -speed, mass, 20, (253, 184, 19)),
+            body_at(500 + orbit_radius, 400, 0, speed, mass, 20, (67, 144, 198)),
         ])
 
     if preset == "planet":
-        star_mass = 100000
-        planet_mass = 25
-        separation = 220
+        # The Sun and Earth, 1 AU apart
+        star_mass = SOLAR_MASS
+        planet_mass = EARTH_MASS
+        separation = AU / METERS_PER_PIXEL
         total_mass = star_mass + planet_mass
-        relative_speed = math.sqrt(G * total_mass / separation)
+        relative_speed = math.sqrt(G * total_mass / AU)
         star_offset = separation * planet_mass / total_mass
         planet_offset = separation * star_mass / total_mass
         return System([
-            Body(
+            body_at(
                 500 - star_offset,
                 400,
                 0,
@@ -77,7 +117,7 @@ def create_system(preset: str = "triangle") -> System:
                 22,
                 (253, 184, 19),
             ),
-            Body(
+            body_at(
                 500 + planet_offset,
                 400,
                 0,
@@ -166,12 +206,22 @@ async def simulation_socket(websocket: WebSocket):
                         )
                         vx = bounded_number(command.get("vx"), -200, 200)
                         vy = bounded_number(command.get("vy"), -200, 200)
-                        mass = bounded_number(command.get("mass"), 1, 100000)
+                        mass = bounded_number(
+                            command.get("mass"), MIN_SPAWN_MASS, MAX_SPAWN_MASS
+                        )
                         if x is None or y is None or vx is None or vy is None or mass is None:
                             error_message = "Spawn values are missing or outside allowed limits."
                         else:
                             system.bodies.append(
-                                Body(x, y, vx, vy, mass, 8, (240, 240, 240))
+                                body_at(
+                                    x,
+                                    y,
+                                    vx * VELOCITY_SCALE,
+                                    vy * VELOCITY_SCALE,
+                                    mass,
+                                    8,
+                                    (240, 240, 240),
+                                )
                             )
                 else:
                     error_message = "Unknown command."
@@ -192,19 +242,23 @@ async def simulation_socket(websocket: WebSocket):
                 "preset": preset,
                 "bodies": [
                     {
-                        "x": float(body.pos[0]),
-                        "y": float(body.pos[1]),
-                        "radius": body.radius,
+                        "x": float(body.pos[0] / METERS_PER_PIXEL),
+                        "y": float(body.pos[1] / METERS_PER_PIXEL),
+                        "radius": body.radius / METERS_PER_PIXEL,
                         "color": list(body.color),
-                        "velocity": [float(component) for component in body.vel],
+                        "velocity": [
+                            float(component / VELOCITY_SCALE)
+                            for component in body.vel
+                        ],
                         "acceleration": [
-                            float(component) for component in acceleration
+                            float(component / ACCELERATION_SCALE)
+                            for component in acceleration
                         ],
                     }
                     for body, acceleration in zip(system.bodies, accelerations)
                 ]
             })
-            await asyncio.sleep(DT)
+            await asyncio.sleep(1 / STEPS_PER_SECOND)
     except WebSocketDisconnect:
         return
     finally:

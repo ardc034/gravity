@@ -322,9 +322,9 @@
       <label class="mass-control" for="mass">
         <span class="mass-heading">
           <span>Launch mass</span>
-          <output id="mass-value" for="mass">10000</output>
+          <output id="mass-value" for="mass"></output>
         </span>
-        <input id="mass" type="range" min="1" max="100000" step="1" value="10000" disabled>
+        <input id="mass" type="range" min="24" max="30.3" step="0.01" value="29.3" disabled>
       </label>
     </section>
 
@@ -601,9 +601,20 @@
     zoomInButton.addEventListener("click", () => setZoom(zoom * 1.25));
     setZoom(zoom);
 
-    massInput.addEventListener("input", () => {
-      massValue.value = massInput.value;
-    });
+    // The slider is logarithmic: its value is the power of ten of the mass in kg.
+    function launchMass() {
+      return Math.max(1e24, 10 ** Number(massInput.value));
+    }
+
+    function updateMassLabel() {
+      const [digits, exponent] = launchMass().toExponential(2).split("e+");
+      const label = `${digits} × 10^${exponent} kg`;
+      massValue.innerHTML = `${digits} × 10<sup>${exponent}</sup> kg`;
+      massInput.setAttribute("aria-valuetext", label);
+    }
+
+    massInput.addEventListener("input", updateMassLabel);
+    updateMassLabel();
 
     canvas.addEventListener("pointerdown", (event) => {
       if (addBodyMode && socket.readyState !== WebSocket.OPEN) return;
@@ -644,7 +655,7 @@
           y: dragStart.y,
           vx: (end.x - dragStart.x) * 0.1,
           vy: (end.y - dragStart.y) * 0.1,
-          mass: Number(massInput.value),
+          mass: launchMass(),
         });
         addBodyMode = false;
         updateAddBodyMode();

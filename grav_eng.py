@@ -1,11 +1,24 @@
 import numpy as np
 from typing import List
 
-G = 1.0
-DT = 1.0 / 60
+# All physics is in SI units: kilograms, metres, seconds.
+G = 6.67430e-11  # m^3 kg^-1 s^-2
+AU = 1.495978707e11  # m
+YEAR = 365.25 * 24 * 60 * 60  # s
+SOLAR_MASS = 1.98847e30  # kg
+EARTH_MASS = 5.9722e24  # kg
+
+# Display scale: 220 pixels span 1 AU, and 65 real seconds span one year.
+STEPS_PER_SECOND = 60
+METERS_PER_PIXEL = AU / 220
+TIME_SCALE = YEAR / 65  # simulated seconds per real second
+DT = TIME_SCALE / STEPS_PER_SECOND  # simulated seconds per step
+
+SOFTENING = 2 * METERS_PER_PIXEL
+MIN_FORCE_DISTANCE = 5 * METERS_PER_PIXEL
 
 class Body:
-    '''Celestial object '''
+    '''Celestial object (position and radius in m, velocity in m/s, mass in kg)'''
 
     def __init__(self, 
                  x: float = 0, 
@@ -13,13 +26,13 @@ class Body:
                  vx: float = 0, 
                  vy: float = 0, 
                  mass: float = 10.0, 
-                 radius: int = 6, 
+                 radius: float = 6, 
                  color: tuple = (240, 240, 240)
                  ) -> None:
         self.pos: np.ndarray = np.array([x, y], dtype=float)
         self.vel: np.ndarray = np.array([vx, vy], dtype=float)
         self.mass: float = mass
-        self.radius: int = radius
+        self.radius: float = radius
         self.color: tuple = color
 
 def calculate_accelerations(bodies: List[Body]) -> List[np.ndarray]:
@@ -31,13 +44,11 @@ def calculate_accelerations(bodies: List[Body]) -> List[np.ndarray]:
             delta = bodies[j].pos - bodies[i].pos
             dist = float(np.linalg.norm(delta))
 
-            THRESHOLD = 5
-            if dist < THRESHOLD:
+            if dist < MIN_FORCE_DISTANCE:
                 continue
 
-            EPSILON = 2.0
             magnitude = G * bodies[i].mass * bodies[j].mass / (
-                dist**2 + EPSILON**2
+                dist**2 + SOFTENING**2
             )
             force = magnitude * delta / dist
             
@@ -87,12 +98,12 @@ def handle_collisions(bodies: List[Body]) -> List[Body]:
                 new_vel = (m1 * v1 + m2 * v2) / new_mass
                 new_pos = (m1 * pi + m2 * pj) / new_mass
 
-                new_col = bodies[i].color if m1 > 2 else bodies[j].color
+                new_col = bodies[i].color if m1 >= m2 else bodies[j].color
 
                 bodies[i].mass = new_mass
                 bodies[i].vel = new_vel
                 bodies[i].pos = new_pos
-                bodies[i].radius = int(np.cbrt(bodies[i].radius**3 + bodies[j].radius**3))
+                bodies[i].radius = float(np.cbrt(bodies[i].radius**3 + bodies[j].radius**3))
                 bodies[i].color = new_col
                 intact[j] = False
 
