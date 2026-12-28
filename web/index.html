@@ -134,7 +134,6 @@
 
     .view-controls,
     .view-buttons,
-    .zoom-controls,
     .vector-legend,
     .vector-legend span {
       display: flex;
@@ -149,34 +148,52 @@
     }
 
     .view-buttons,
-    .zoom-controls,
     .vector-legend {
       gap: 8px;
     }
 
-    .zoom-label,
     .vector-legend {
       color: #aaa;
       font-size: 12px;
     }
 
+    .zoom-controls {
+      position: absolute;
+      z-index: 2;
+      right: 12px;
+      bottom: 12px;
+      display: grid;
+      gap: 3px;
+      padding: 4px;
+      border: 1px solid #555;
+      border-radius: 6px;
+      background: rgba(35, 35, 35, 0.96);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+    }
+
     .zoom-button {
       width: 34px;
+      min-height: 34px;
       padding: 0;
       font-size: 18px;
       line-height: 1;
     }
 
     #zoom-level {
-      min-width: 44px;
+      min-height: 22px;
       color: #ddd;
-      font-size: 12px;
+      font-size: 10px;
       text-align: center;
       font-variant-numeric: tabular-nums;
     }
 
     #show-vectors[aria-pressed="true"] {
       border-color: #888;
+      background: #454545;
+    }
+
+    #add-body[aria-pressed="true"] {
+      border-color: #aaa;
       background: #454545;
     }
 
@@ -215,6 +232,7 @@
     }
 
     .canvas-window {
+      position: relative;
       margin-top: 16px;
       overflow: hidden;
       border: 1px solid #444;
@@ -227,6 +245,14 @@
       width: 100%;
       height: auto;
       touch-action: none;
+      cursor: grab;
+    }
+
+    .canvas-window.is-panning #space {
+      cursor: grabbing;
+    }
+
+    .canvas-window.add-body-mode #space {
       cursor: crosshair;
     }
 
@@ -270,7 +296,7 @@
     <header class="window-header">
       <div>
         <h1>Gravity Simulator</h1>
-        <p class="instructions">Drag in the canvas to add and launch a body.</p>
+        <p id="interaction-hint" class="instructions">Drag the canvas to pan. Select Add body to place and launch a body.</p>
       </div>
       <div class="window-status">
         <span><strong id="body-count">0</strong> bodies</span>
@@ -304,21 +330,21 @@
 
     <div class="view-controls" aria-label="Canvas display controls">
       <div class="view-buttons">
+        <button id="add-body" type="button" aria-pressed="false" disabled>Add body</button>
         <button id="show-vectors" type="button" aria-pressed="false">Show vectors</button>
         <div id="vector-legend" class="vector-legend" hidden>
           <span><i class="vector-swatch velocity-swatch"></i>Velocity</span>
           <span><i class="vector-swatch acceleration-swatch"></i>Acceleration</span>
         </div>
       </div>
-      <div class="zoom-controls" aria-label="Canvas zoom">
-        <span class="zoom-label">Zoom</span>
-        <button id="zoom-out" class="zoom-button" type="button" aria-label="Zoom out">−</button>
-        <output id="zoom-level">100%</output>
-        <button id="zoom-in" class="zoom-button" type="button" aria-label="Zoom in">+</button>
-      </div>
     </div>
 
     <div class="canvas-window">
+      <div class="zoom-controls" aria-label="Canvas zoom">
+        <button id="zoom-in" class="zoom-button" type="button" aria-label="Zoom in">+</button>
+        <output id="zoom-level">100%</output>
+        <button id="zoom-out" class="zoom-button" type="button" aria-label="Zoom out">−</button>
+      </div>
       <canvas id="space" width="1000" height="800" aria-label="Gravity simulation canvas"></canvas>
     </div>
     <p id="notice" role="status" aria-live="polite"></p>
@@ -331,6 +357,9 @@
     const pauseLabel = document.querySelector("#pause-label");
     const resetButton = document.querySelector("#reset");
     const presetSelect = document.querySelector("#preset");
+    const addBodyButton = document.querySelector("#add-body");
+    const interactionHint = document.querySelector("#interaction-hint");
+    const canvasWindow = document.querySelector(".canvas-window");
     const vectorButton = document.querySelector("#show-vectors");
     const vectorLegend = document.querySelector("#vector-legend");
     const zoomOutButton = document.querySelector("#zoom-out");
@@ -349,9 +378,14 @@
     let bodies = [];
     let paused = false;
     let vectorsVisible = false;
+    let addBodyMode = false;
     let zoom = 1;
+    let pan = { x: 0, y: 0 };
     let dragStart = null;
     let dragCurrent = null;
+    let pointerAction = null;
+    let pointerStart = null;
+    let panStart = null;
     let noticeTimer;
 
     function showNotice(message) {
@@ -368,23 +402,48 @@
       }
     }
 
-    function canvasPoint(event) {
+    function canvasPixelPoint(event) {
       const rect = canvas.getBoundingClientRect();
-      const worldX = canvas.width / 2
-        + ((event.clientX - rect.left) * canvas.width / rect.width - canvas.width / 2) / zoom;
-      const worldY = canvas.height / 2
-        + ((event.clientY - rect.top) * canvas.height / rect.height - canvas.height / 2) / zoom;
       return {
-        x: Math.max(-canvas.width / 2, Math.min(canvas.width * 1.5, worldX)),
-        y: Math.max(-canvas.height / 2, Math.min(canvas.height * 1.5, worldY)),
+        x: (event.clientX - rect.left) * canvas.width / rect.width,
+        y: (event.clientY - rect.top) * canvas.height / rect.height,
+      };
+    }
+
+    function canvasPoint(event) {
+      const point = canvasPixelPoint(event);
+      return {
+        x: Math.max(-3000, Math.min(4000, canvas.width / 2 + (point.x - canvas.width / 2 - pan.x) / zoom)),
+        y: Math.max(-3000, Math.min(4000, canvas.height / 2 + (point.y - canvas.height / 2 - pan.y) / zoom)),
+      };
+    }
+
+    function worldToScreen(x, y) {
+      return {
+        x: canvas.width / 2 + (x - canvas.width / 2) * zoom + pan.x,
+        y: canvas.height / 2 + (y - canvas.height / 2) * zoom + pan.y,
       };
     }
 
     function screenPosition(body) {
-      return {
-        x: canvas.width / 2 + (body.x - canvas.width / 2) * zoom,
-        y: canvas.height / 2 + (body.y - canvas.height / 2) * zoom,
-      };
+      return worldToScreen(body.x, body.y);
+    }
+
+    function boundedPan(value) {
+      return Math.max(-1200, Math.min(1200, value));
+    }
+
+    function updateAddBodyMode() {
+      addBodyButton.textContent = addBodyMode ? "Cancel placement" : "Add body";
+      addBodyButton.setAttribute("aria-pressed", String(addBodyMode));
+      canvasWindow.classList.toggle("add-body-mode", addBodyMode);
+      interactionHint.textContent = addBodyMode
+        ? "Drag in the canvas to set the body's launch direction. Press Escape to cancel."
+        : "Drag the canvas to pan. Select Add body to place and launch a body.";
+      if (!addBodyMode) {
+        dragStart = null;
+        dragCurrent = null;
+      }
     }
 
     function drawVector(origin, vector, color, scale) {
@@ -434,9 +493,11 @@
       }
 
       if (dragStart && dragCurrent) {
+        const start = worldToScreen(dragStart.x, dragStart.y);
+        const current = worldToScreen(dragCurrent.x, dragCurrent.y);
         ctx.beginPath();
-        ctx.moveTo(dragStart.x, dragStart.y);
-        ctx.lineTo(dragCurrent.x, dragCurrent.y);
+        ctx.moveTo(start.x, start.y);
+        ctx.lineTo(current.x, current.y);
         ctx.strokeStyle = "#fff";
         ctx.lineWidth = 2;
         ctx.stroke();
@@ -448,6 +509,7 @@
       pauseButton.disabled = false;
       resetButton.disabled = false;
       presetSelect.disabled = false;
+      addBodyButton.disabled = false;
       massInput.disabled = false;
     });
 
@@ -456,6 +518,9 @@
       pauseButton.disabled = true;
       resetButton.disabled = true;
       presetSelect.disabled = true;
+      addBodyButton.disabled = true;
+      addBodyMode = false;
+      updateAddBodyMode();
       massInput.disabled = true;
     });
 
@@ -492,6 +557,24 @@
       sendCommand({ type: "preset", name: presetSelect.value });
     });
 
+    addBodyButton.addEventListener("click", () => {
+      addBodyMode = !addBodyMode;
+      updateAddBodyMode();
+      draw();
+    });
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && addBodyMode) {
+        addBodyMode = false;
+        pointerAction = null;
+        pointerStart = null;
+        panStart = null;
+        canvasWindow.classList.remove("is-panning");
+        updateAddBodyMode();
+        draw();
+      }
+    });
+
     vectorButton.addEventListener("click", () => {
       vectorsVisible = !vectorsVisible;
       vectorButton.textContent = vectorsVisible ? "Hide vectors" : "Show vectors";
@@ -501,7 +584,13 @@
     });
 
     function setZoom(value) {
-      zoom = Math.max(minZoom, Math.min(maxZoom, value));
+      const nextZoom = Math.max(minZoom, Math.min(maxZoom, value));
+      const scale = nextZoom / zoom;
+      pan = {
+        x: boundedPan(pan.x * scale),
+        y: boundedPan(pan.y * scale),
+      };
+      zoom = nextZoom;
       zoomLevel.value = `${Math.round(zoom * 100)}%`;
       zoomOutButton.disabled = zoom <= minZoom;
       zoomInButton.disabled = zoom >= maxZoom;
@@ -517,36 +606,63 @@
     });
 
     canvas.addEventListener("pointerdown", (event) => {
-      if (socket.readyState !== WebSocket.OPEN) return;
-      dragStart = canvasPoint(event);
-      dragCurrent = dragStart;
+      if (addBodyMode && socket.readyState !== WebSocket.OPEN) return;
+      pointerAction = addBodyMode ? "launch" : "pan";
+      pointerStart = canvasPixelPoint(event);
       canvas.setPointerCapture(event.pointerId);
+      if (pointerAction === "launch") {
+        dragStart = canvasPoint(event);
+        dragCurrent = dragStart;
+      } else {
+        panStart = { ...pan };
+        canvasWindow.classList.add("is-panning");
+      }
       draw();
     });
 
     canvas.addEventListener("pointermove", (event) => {
-      if (!dragStart) return;
-      dragCurrent = canvasPoint(event);
+      if (pointerAction === "launch") {
+        dragCurrent = canvasPoint(event);
+      } else if (pointerAction === "pan") {
+        const point = canvasPixelPoint(event);
+        pan = {
+          x: boundedPan(panStart.x + point.x - pointerStart.x),
+          y: boundedPan(panStart.y + point.y - pointerStart.y),
+        };
+      } else {
+        return;
+      }
       draw();
     });
 
     canvas.addEventListener("pointerup", (event) => {
-      if (!dragStart) return;
-      const end = canvasPoint(event);
-      sendCommand({
-        type: "spawn",
-        x: dragStart.x,
-        y: dragStart.y,
-        vx: (end.x - dragStart.x) * 0.1,
-        vy: (end.y - dragStart.y) * 0.1,
-        mass: Number(massInput.value),
-      });
+      if (pointerAction === "launch" && dragStart) {
+        const end = canvasPoint(event);
+        sendCommand({
+          type: "spawn",
+          x: dragStart.x,
+          y: dragStart.y,
+          vx: (end.x - dragStart.x) * 0.1,
+          vy: (end.y - dragStart.y) * 0.1,
+          mass: Number(massInput.value),
+        });
+        addBodyMode = false;
+        updateAddBodyMode();
+      }
+      pointerAction = null;
+      pointerStart = null;
+      panStart = null;
+      canvasWindow.classList.remove("is-panning");
       dragStart = null;
       dragCurrent = null;
       draw();
     });
 
     canvas.addEventListener("pointercancel", () => {
+      pointerAction = null;
+      pointerStart = null;
+      panStart = null;
+      canvasWindow.classList.remove("is-panning");
       dragStart = null;
       dragCurrent = null;
       draw();

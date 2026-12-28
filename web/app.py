@@ -11,8 +11,10 @@ from grav_eng import Body, G, System, DT, calculate_accelerations
 
 app = FastAPI()
 
-WORLD_WIDTH = 1000
-WORLD_HEIGHT = 800
+WORLD_MIN_X = -3000
+WORLD_MAX_X = 4000
+WORLD_MIN_Y = -3000
+WORLD_MAX_Y = 4000
 MAX_BODIES = 100
 PRESETS = {
     "triangle": "Three-body triangle",
@@ -157,10 +159,10 @@ async def simulation_socket(websocket: WebSocket):
                         error_message = f"Cannot exceed {MAX_BODIES} bodies."
                     else:
                         x = bounded_number(
-                            command.get("x"), -WORLD_WIDTH / 2, WORLD_WIDTH * 1.5
+                            command.get("x"), WORLD_MIN_X, WORLD_MAX_X
                         )
                         y = bounded_number(
-                            command.get("y"), -WORLD_HEIGHT / 2, WORLD_HEIGHT * 1.5
+                            command.get("y"), WORLD_MIN_Y, WORLD_MAX_Y
                         )
                         vx = bounded_number(command.get("vx"), -200, 200)
                         vy = bounded_number(command.get("vy"), -200, 200)
