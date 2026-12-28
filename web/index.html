@@ -1,37 +1,204 @@
 <!DOCTYPE html>
 <html lang="en">
-    <head>
-        <meta charset="utf-8">
-        <meta name="viewport", content="width=device-width, initial-scale=1">
-        <title>circles go brrrrr</title>
-        <style>
-            body { margin: 0; background: #0a0a0c; }
-            canvas {display: block; width: 100%; max-width: 1000px; height: auto; }
-        </style>
-    </head>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gravity simulator</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 16px;
+      background: #0a0a0c;
+      color: #f0f0f0;
+      font: 16px system-ui, sans-serif;
+    }
 
-    <body>
-        <canvas id="space" width="1000" height="800"></canvas>
-        <script>
-            const canvas = document.querySelector("#space");
-            const ctx = canvas.getContext("2d");
+    .controls {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      max-width: 1000px;
+      margin-bottom: 12px;
+    }
 
-            const wsProtocol = location.protocol === "https:" ? "wss:" : "ws:";
-            const socket = new WebSocket(`${wsProtocol}//${location.host}/ws`);
+    button, input {
+      font: inherit;
+    }
 
-            socket.addEventListener("message", (event) => {
-                const { bodies } = JSON.parse(event.data);
+    button {
+      padding: 6px 12px;
+    }
 
-                ctx.clearRect(0, 0, canvas.width, canvas.height);
+    #notice {
+      color: #ffb84d;
+    }
 
-                for (const body of bodies) {
-                    ctx.beginPath();
-                    ctx.arc(body.x, body.y, body.radius, 0, Math.PI *2);
-                    ctx.fillStyle = `rgb(${body.color.join(",")})`;
-                    ctx.fill();
-                }
-            });
+    #space {
+      display: block;
+      width: 100%;
+      max-width: 1000px;
+      height: auto;
+      touch-action: none;
+      cursor: crosshair;
+      background: #101014;
+    }
+  </style>
+</head>
+<body>
+  <div class="controls">
+    <button id="pause" type="button" disabled>Pause</button>
+    <button id="reset" type="button" disabled>Reset</button>
+    <label>
+      Launch mass:
+      <input id="mass" type="range" min="1" max="100000" step="1" value="10000" disabled>
+      <output id="mass-value">10000</output>
+    </label>
+    <span id="connection">Connecting...</span>
+    <span id="notice" role="status" aria-live="polite"></span>
+  </div>
+  <p>Drag on the canvas to choose a starting point and launch direction.</p>
+  <canvas id="space" width="1000" height="800"></canvas>
 
-        </script>
-    </body>
+  <script>
+    const canvas = document.querySelector("#space");
+    const ctx = canvas.getContext("2d");
+    const pauseButton = document.querySelector("#pause");
+    const resetButton = document.querySelector("#reset");
+    const massInput = document.querySelector("#mass");
+    const massValue = document.querySelector("#mass-value");
+    const connectionStatus = document.querySelector("#connection");
+    const notice = document.querySelector("#notice");
+
+    const wsProtocol = location.protocol === "https:" ? "wss:" : "ws:";
+    const socket = new WebSocket(`${wsProtocol}//${location.host}/ws`);
+    let bodies = [];
+    let paused = false;
+    let dragStart = null;
+    let dragCurrent = null;
+    let noticeTimer;
+
+    function showNotice(message) {
+      notice.textContent = message;
+      clearTimeout(noticeTimer);
+      noticeTimer = setTimeout(() => {
+        notice.textContent = "";
+      }, 5000);
+    }
+
+    function sendCommand(command) {
+      if (socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify(command));
+      }
+    }
+
+    function canvasPoint(event) {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: (event.clientX - rect.left) * canvas.width / rect.width,
+        y: (event.clientY - rect.top) * canvas.height / rect.height,
+      };
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      for (const body of bodies) {
+        ctx.beginPath();
+        ctx.arc(body.x, body.y, body.radius, 0, Math.PI * 2);
+        ctx.fillStyle = `rgb(${body.color.join(",")})`;
+        ctx.fill();
+      }
+
+      if (dragStart && dragCurrent) {
+        ctx.beginPath();
+        ctx.moveTo(dragStart.x, dragStart.y);
+        ctx.lineTo(dragCurrent.x, dragCurrent.y);
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+    }
+
+    socket.addEventListener("open", () => {
+      connectionStatus.textContent = "Connected";
+      pauseButton.disabled = false;
+      resetButton.disabled = false;
+      massInput.disabled = false;
+    });
+
+    socket.addEventListener("close", () => {
+      connectionStatus.textContent = "Disconnected";
+      pauseButton.disabled = true;
+      resetButton.disabled = true;
+      massInput.disabled = true;
+    });
+
+    socket.addEventListener("error", () => {
+      showNotice("WebSocket connection error.");
+    });
+
+    socket.addEventListener("message", (event) => {
+      const message = JSON.parse(event.data);
+      if (message.type === "error") {
+        showNotice(message.message);
+        return;
+      }
+
+      bodies = message.bodies;
+      paused = message.paused;
+      pauseButton.textContent = paused ? "Resume" : "Pause";
+      connectionStatus.textContent = paused ? "Paused" : "Running";
+      draw();
+    });
+
+    pauseButton.addEventListener("click", () => {
+      sendCommand({ type: "pause", value: !paused });
+    });
+
+    resetButton.addEventListener("click", () => {
+      sendCommand({ type: "reset" });
+    });
+
+    massInput.addEventListener("input", () => {
+      massValue.value = massInput.value;
+    });
+
+    canvas.addEventListener("pointerdown", (event) => {
+      if (socket.readyState !== WebSocket.OPEN) return;
+      dragStart = canvasPoint(event);
+      dragCurrent = dragStart;
+      canvas.setPointerCapture(event.pointerId);
+      draw();
+    });
+
+    canvas.addEventListener("pointermove", (event) => {
+      if (!dragStart) return;
+      dragCurrent = canvasPoint(event);
+      draw();
+    });
+
+    canvas.addEventListener("pointerup", (event) => {
+      if (!dragStart) return;
+      const end = canvasPoint(event);
+      sendCommand({
+        type: "spawn",
+        x: dragStart.x,
+        y: dragStart.y,
+        vx: (end.x - dragStart.x) * 0.1,
+        vy: (end.y - dragStart.y) * 0.1,
+        mass: Number(massInput.value),
+      });
+      dragStart = null;
+      dragCurrent = null;
+      draw();
+    });
+
+    canvas.addEventListener("pointercancel", () => {
+      dragStart = null;
+      dragCurrent = null;
+      draw();
+    });
+  </script>
+</body>
 </html>

@@ -101,8 +101,8 @@ def handle_collisions(bodies: List[Body]) -> List[Body]:
 class System:
     '''System of bodies interacting (only) gravitationally'''
 
-    def __init__(self, bodies: List[Body]=None):
-        self.bodies = bodies
+    def __init__(self, bodies: List[Body] | None = None) -> None:
+        self.bodies = list(bodies) if bodies is not None else []
 
     def step(self) -> None:
         if self.bodies:
